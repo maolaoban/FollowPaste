@@ -6,7 +6,7 @@ class IconManager {
 
     private var windows: [UUID: FloatingIconWindow] = [:]
     private var hintWindow: NSWindow?
-    private var hintImageView: NSImageView?
+    private var hintHideWorkItem: DispatchWorkItem?
     private var mouseMonitor: Any?
     private var animationTimer: Timer?
     private var currentPositions: [UUID: CGPoint] = [:]
@@ -23,7 +23,9 @@ class IconManager {
 
     // MARK: - Create / Remove
 
-    func createIcon(for item: HistoryItem) {
+    func createIcon(for item: HistoryItem, atFront: Bool = false) {
+        guard windows[item.id] == nil else { return }
+
         let mousePos = NSEvent.mouseLocation
 
         let window = FloatingIconWindow(content: item.content)
@@ -31,7 +33,9 @@ class IconManager {
         item.floatingWindow = window
 
         let initialPos: CGPoint
-        if let latestId = orderedIds().first, let latestPos = currentPositions[latestId] {
+        if atFront {
+            initialPos = CGPoint(x: mousePos.x + xOffset, y: mousePos.y + yOffset)
+        } else if let latestId = orderedIds().first, let latestPos = currentPositions[latestId] {
             initialPos = CGPoint(x: latestPos.x + horizontalSpacing, y: latestPos.y)
         } else {
             initialPos = CGPoint(x: mousePos.x + xOffset, y: mousePos.y + yOffset)
@@ -47,7 +51,8 @@ class IconManager {
     }
 
     func removeIcon(itemId: UUID) {
-        windows[itemId]?.close()
+        guard let window = windows[itemId] else { return }
+        window.orderOut(nil)
         windows.removeValue(forKey: itemId)
         currentPositions.removeValue(forKey: itemId)
     }
@@ -56,6 +61,7 @@ class IconManager {
         for item in HistoryManager.shared.items {
             windows[item.id]?.orderFront(nil)
         }
+        hintWindow?.orderFront(nil)
     }
 
     // MARK: - Scroll Hint
@@ -64,6 +70,9 @@ class IconManager {
         guard show != isOptionPressed else { return }
         isOptionPressed = show
 
+        hintHideWorkItem?.cancel()
+        hintHideWorkItem = nil
+
         if show {
             showHintWindow()
         } else {
@@ -71,49 +80,55 @@ class IconManager {
         }
     }
 
-    private func showHintWindow() {
-        guard hintWindow == nil else { return }
+    private func ensureHintWindow() -> NSWindow {
+        if let existing = hintWindow { return existing }
 
-        guard let scrollImage = NSImage(contentsOfFile: Bundle.main.path(forResource: "scroll", ofType: "png", inDirectory: "Icons") ?? "") else { return }
-
-        let hintSize = NSSize(width: 16, height: 34)
-        hintWindow = NSWindow(
+        let scrollImage = NSImage(named: "scroll")
+        let hintSize = NSSize(width: 22, height: 44)
+        let window = NSWindow(
             contentRect: NSRect(origin: .zero, size: hintSize),
             styleMask: .borderless,
             backing: .buffered,
             defer: false
         )
-        hintWindow?.isOpaque = false
-        hintWindow?.backgroundColor = .clear
-        hintWindow?.level = .popUpMenu
-        hintWindow?.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary]
-        hintWindow?.ignoresMouseEvents = true
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.level = .popUpMenu
+        window.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary]
+        window.ignoresMouseEvents = true
 
-        hintImageView = NSImageView(frame: NSRect(origin: .zero, size: hintSize))
-        hintImageView?.image = scrollImage
-        hintImageView?.imageScaling = .scaleProportionallyDown
-        hintWindow?.contentView = hintImageView
+        let imageView = NSImageView(frame: NSRect(origin: .zero, size: hintSize))
+        imageView.image = scrollImage
+        imageView.imageScaling = .scaleProportionallyDown
+        window.contentView = imageView
 
+        hintWindow = window
+        return window
+    }
+
+    private func showHintWindow() {
+        let window = ensureHintWindow()
+        window.alphaValue = 1.0
         updateHintPosition()
-        hintWindow?.orderFront(nil)
-        hintWindow?.alphaValue = 0
-        hintWindow?.animator().alphaValue = 0.9
+        window.orderFront(nil)
     }
 
     private func hideHintWindow() {
-        hintWindow?.animator().alphaValue = 0
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-            self.hintWindow?.close()
-            self.hintWindow = nil
-            self.hintImageView = nil
+        guard let hintWindow = hintWindow else { return }
+        hintWindow.alphaValue = 0
+        let work = DispatchWorkItem { [weak self] in
+            self?.hintWindow?.orderOut(nil)
         }
+        hintHideWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
     }
 
     private func updateHintPosition() {
-        guard let hintWindow = hintWindow, let topId = orderedIds().first,
-              let topPos = currentPositions[topId] else { return }
-        let hintX = topPos.x + iconSize + 4
-        let hintY = topPos.y
+        guard let hintWindow = hintWindow, hintWindow.isVisible,
+              let lastId = orderedIds().last,
+              let lastPos = currentPositions[lastId] else { return }
+        let hintX = lastPos.x + iconSize + 4
+        let hintY = lastPos.y + (iconSize - hintWindow.frame.height) / 2
         hintWindow.setFrameOrigin(CGPoint(x: hintX, y: hintY))
     }
 
@@ -123,9 +138,7 @@ class IconManager {
         guard mouseMonitor == nil else { return }
         mouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved) {
             [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.startAnimationLoopIfNeeded()
-            }
+            DispatchQueue.main.async { self?.startAnimationLoopIfNeeded() }
         }
     }
 
@@ -142,19 +155,22 @@ class IconManager {
 
     private func startAnimationLoopIfNeeded() {
         guard animationTimer == nil, !windows.isEmpty else { return }
-        animationTimer = Timer.scheduledTimer(withTimeInterval: 1.0/60.0, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.tick()
-            }
+        let timer = Timer(timeInterval: 1.0/60.0, repeats: true) { [weak self] _ in
+            self?.tick()
         }
-        RunLoop.main.add(animationTimer!, forMode: .common)
+        RunLoop.main.add(timer, forMode: .common)
+        animationTimer = timer
     }
 
     private func tick() {
         let mousePos = NSEvent.mouseLocation
         let ids = orderedIds()
 
-        guard !ids.isEmpty else { return }
+        guard !ids.isEmpty else {
+            animationTimer?.invalidate()
+            animationTimer = nil
+            return
+        }
 
         var targets: [UUID: CGPoint] = [:]
 

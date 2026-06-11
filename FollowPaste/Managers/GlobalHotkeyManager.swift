@@ -7,21 +7,40 @@ class GlobalHotkeyManager {
     private var globalKeyMonitor: Any?
     private var localKeyMonitor: Any?
     private var globalScrollMonitor: Any?
+    private var globalFlagsMonitor: Any?
+    private var localFlagsMonitor: Any?
     private var isPasting = false
 
     func start() {
         globalKeyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) {
             [weak self] event in
-            self?.handleKeyEvent(event)
+            let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            let keyCode = event.keyCode
+            DispatchQueue.main.async { self?.handleKeyEvent(modifiers: modifiers, keyCode: keyCode) }
         }
         localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) {
             [weak self] event in
-            self?.handleKeyEvent(event)
+            let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            let keyCode = event.keyCode
+            DispatchQueue.main.async { self?.handleKeyEvent(modifiers: modifiers, keyCode: keyCode) }
             return event
         }
         globalScrollMonitor = NSEvent.addGlobalMonitorForEvents(matching: .scrollWheel) {
             [weak self] event in
-            self?.handleScrollEvent(event)
+            let optionPressed = event.modifierFlags.contains(.option)
+            let deltaY = event.scrollingDeltaY
+            DispatchQueue.main.async { self?.handleScrollEvent(optionPressed: optionPressed, deltaY: deltaY) }
+        }
+        globalFlagsMonitor = NSEvent.addGlobalMonitorForEvents(matching: .flagsChanged) {
+            [weak self] event in
+            let optionPressed = event.modifierFlags.contains(.option)
+            DispatchQueue.main.async { self?.handleFlagsEvent(optionPressed: optionPressed) }
+        }
+        localFlagsMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) {
+            [weak self] event in
+            let optionPressed = event.modifierFlags.contains(.option)
+            DispatchQueue.main.async { self?.handleFlagsEvent(optionPressed: optionPressed) }
+            return event
         }
     }
 
@@ -29,26 +48,30 @@ class GlobalHotkeyManager {
         if let m = globalKeyMonitor { NSEvent.removeMonitor(m) }
         if let m = localKeyMonitor { NSEvent.removeMonitor(m) }
         if let m = globalScrollMonitor { NSEvent.removeMonitor(m) }
+        if let m = globalFlagsMonitor { NSEvent.removeMonitor(m) }
+        if let m = localFlagsMonitor { NSEvent.removeMonitor(m) }
     }
 
-    private func handleScrollEvent(_ event: NSEvent) {
-        guard event.modifierFlags.contains(.option) else { return }
+    private func handleFlagsEvent(optionPressed: Bool) {
+        IconManager.shared.showScrollHint(optionPressed)
+    }
+
+    private func handleScrollEvent(optionPressed: Bool, deltaY: CGFloat) {
+        guard optionPressed else { return }
         guard HistoryManager.shared.items.count > 1 else { return }
 
-        if event.scrollingDeltaY > 0 {
+        if deltaY > 0 {
             HistoryManager.shared.cycleBackward()
-        } else if event.scrollingDeltaY < 0 {
+        } else if deltaY < 0 {
             HistoryManager.shared.cycleForward()
         }
     }
 
-    private func handleKeyEvent(_ event: NSEvent) {
+    private func handleKeyEvent(modifiers: NSEvent.ModifierFlags, keyCode: UInt16) {
         guard !isPasting else { return }
 
-        let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-
         // ⌘V: Remove top icon after system pastes our pre-synced content
-        if modifiers == .command && event.keyCode == 9 {
+        if modifiers == .command && keyCode == 9 {
             guard let item = HistoryManager.shared.latestItem else { return }
 
             isPasting = true

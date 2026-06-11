@@ -14,14 +14,19 @@ class PasteHelper {
         case .text(let string):
             pb.setString(string, forType: .string)
         case .image(let image):
-            pb.writeObjects([image])
+            if let tiff = image.tiffRepresentation {
+                pb.setData(tiff, forType: .tiff)
+            }
         case .file(let urls):
-            pb.writeObjects(urls as [NSURL])
+            let paths = urls.map { $0.path }
+            let legacyType = NSPasteboard.PasteboardType("NSFilenamesPboardType")
+            pb.setPropertyList(paths, forType: legacyType)
         }
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { @MainActor in
+        let timer = Timer(timeInterval: 0.1, repeats: false) { _ in
             ClipboardMonitor.shared.clearPasteboardWriteFlag()
         }
+        RunLoop.main.add(timer, forMode: .common)
     }
 
     func simulateCommandV() {
@@ -42,8 +47,9 @@ class PasteHelper {
     func paste(content: ClipboardContent) {
         writeToPasteboard(content)
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { @MainActor in
-            self.simulateCommandV()
+        let timer = Timer(timeInterval: 0.15, repeats: false) { [weak self] _ in
+            self?.simulateCommandV()
         }
+        RunLoop.main.add(timer, forMode: .common)
     }
 }

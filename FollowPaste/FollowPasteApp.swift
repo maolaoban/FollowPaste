@@ -23,9 +23,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let trusted = AXIsProcessTrusted()
         if !trusted {
             let alert = NSAlert()
+            if let iconURL = Bundle.main.url(forResource: "AppIcon", withExtension: "icns") {
+                alert.icon = NSImage(contentsOf: iconURL)
+            }
             alert.messageText = "需要辅助功能权限"
             alert.informativeText =
-                "FollowPaste 需要辅助功能权限才能监听全局鼠标移动和模拟按键粘贴。\n\n请在打开的系统设置中，点击左下角锁图标解锁，然后将 FollowPaste 添加到辅助功能列表中并勾选。"
+                "FollowPaste 需要辅助功能权限才能监听全局鼠标移动。"
             alert.alertStyle = .warning
             alert.addButton(withTitle: "打开系统设置")
             alert.addButton(withTitle: "稍后")
@@ -67,6 +70,14 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(historyItem)
 
         menu.addItem(.separator())
+
+        let clearItem = NSMenuItem(
+            title: "清空",
+            action: #selector(clearAll),
+            keyEquivalent: "")
+        menu.addItem(clearItem)
+
+        menu.addItem(.separator())
         menu.addItem(
             NSMenuItem(
                 title: "退出 FollowPaste",
@@ -83,6 +94,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         historyWindowController?.showWindow(nil)
         historyWindowController?.refreshTable()
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    @objc private func clearAll() {
+        for item in HistoryManager.shared.items {
+            IconManager.shared.removeIcon(itemId: item.id)
+        }
     }
 
     @objc private func quitApp() {

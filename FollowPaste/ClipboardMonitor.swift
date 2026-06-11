@@ -10,11 +10,8 @@ class ClipboardMonitor {
 
     func start() {
         lastChangeCount = NSPasteboard.general.changeCount
-        print("[ClipboardMonitor] Started. Initial changeCount: \(lastChangeCount)")
         timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.checkPasteboard()
-            }
+            self?.checkPasteboard()
         }
     }
 
@@ -28,13 +25,8 @@ class ClipboardMonitor {
         let currentCount = NSPasteboard.general.changeCount
         guard currentCount != lastChangeCount else { return }
         lastChangeCount = currentCount
-        print("[ClipboardMonitor] Change detected. count=\(currentCount)")
 
-        guard let content = readPasteboard() else {
-            print("[ClipboardMonitor] readPasteboard returned nil")
-            return
-        }
-        print("[ClipboardMonitor] Content read: \(content)")
+        guard let content = readPasteboard() else { return }
         HistoryManager.shared.add(content)
     }
 
@@ -47,16 +39,39 @@ class ClipboardMonitor {
         lastChangeCount = NSPasteboard.general.changeCount
     }
 
+    private func readFilesFromPasteboard(_ pb: NSPasteboard) -> [URL]? {
+        let fileURLType = NSPasteboard.PasteboardType("public.file-url")
+        var urls: [URL] = []
+        for item in pb.pasteboardItems ?? [] {
+            if let fileURLString = item.string(forType: fileURLType),
+               let url = URL(string: fileURLString)
+            {
+                urls.append(url)
+            }
+        }
+        if !urls.isEmpty { return urls }
+
+        let filenamesType = NSPasteboard.PasteboardType("NSFilenamesPboardType")
+        if let paths = pb.propertyList(forType: filenamesType) as? [String],
+           !paths.isEmpty
+        {
+            return paths.map { URL(fileURLWithPath: $0) }
+        }
+
+        return nil
+    }
+
     private func readPasteboard() -> ClipboardContent? {
         let pb = NSPasteboard.general
 
-        if let fileURLs = pb.readObjects(forClasses: [NSURL.self], options: nil) as? [URL],
-           !fileURLs.isEmpty
-        {
-            return .file(fileURLs)
+        // Check files first — Finder includes file icon as image data
+        if let files = readFilesFromPasteboard(pb), !files.isEmpty {
+            return .file(files)
         }
 
-        if let image = NSImage(pasteboard: pb) {
+        // Image: use NSImage(pasteboard:) first (handles edge cases),
+        // fallback to raw data for types not covered
+        if let image = NSImage(pasteboard: pb) ?? readImageRaw(pb) {
             return .image(image)
         }
 
@@ -64,6 +79,17 @@ class ClipboardMonitor {
             return .text(text)
         }
 
+        return nil
+    }
+
+    private func readImageRaw(_ pb: NSPasteboard) -> NSImage? {
+        let available = pb.types ?? []
+        let imageTypes: [NSPasteboard.PasteboardType] = [.tiff, .png, .pdf]
+        for type in imageTypes where available.contains(type) {
+            if let data = pb.data(forType: type), let image = NSImage(data: data) {
+                return image
+            }
+        }
         return nil
     }
 }
