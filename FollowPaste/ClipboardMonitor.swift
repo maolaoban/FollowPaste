@@ -11,7 +11,7 @@ class ClipboardMonitor {
     func start() {
         lastChangeCount = NSPasteboard.general.changeCount
         timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
-            self?.checkPasteboard()
+            MainActor.assumeIsolated { self?.checkPasteboard() }
         }
     }
 
