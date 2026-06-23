@@ -65,8 +65,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let historyItem = NSMenuItem(
             title: "历史记录",
             action: #selector(showHistory),
-            keyEquivalent: "h")
-        historyItem.keyEquivalentModifierMask = [.command, .shift]
+            keyEquivalent: "")
+        historyItem.image = NSImage(systemSymbolName: "clock.arrow.circlepath", accessibilityDescription: nil)
         menu.addItem(historyItem)
 
         menu.addItem(.separator())
@@ -75,14 +75,25 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             title: "清空",
             action: #selector(clearAll),
             keyEquivalent: "")
+        clearItem.image = NSImage(systemSymbolName: "trash", accessibilityDescription: nil)
         menu.addItem(clearItem)
 
         menu.addItem(.separator())
-        menu.addItem(
-            NSMenuItem(
-                title: "退出 FollowPaste",
-                action: #selector(quitApp),
-                keyEquivalent: "q"))
+
+        let switchHintItem = NSMenuItem(
+            title: "Option + 滚轮切换图标",
+            action: nil,
+            keyEquivalent: "")
+        switchHintItem.isEnabled = false
+        menu.addItem(switchHintItem)
+
+        menu.addItem(.separator())
+        let quitItem = NSMenuItem(
+            title: "退出 FollowPaste",
+            action: #selector(quitApp),
+            keyEquivalent: "")
+        quitItem.image = NSImage(systemSymbolName: "power", accessibilityDescription: nil)
+        menu.addItem(quitItem)
 
         statusItem.menu = menu
     }

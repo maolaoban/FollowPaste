@@ -15,7 +15,7 @@ class IconManager {
     private let iconSize: CGFloat = 34
     private let overlapFactor: CGFloat = 0.75
     private let xOffset: CGFloat = 20
-    private var yOffset: CGFloat { -iconSize / 2 - 8 }
+    private var yOffset: CGFloat { -iconSize / 2 - 18 }
 
     private var horizontalSpacing: CGFloat {
         iconSize * (1.0 - overlapFactor)
@@ -45,6 +45,7 @@ class IconManager {
         currentPositions[item.id] = initialPos
 
         window.orderFront(nil)
+        window.showWithAnimation()
         windows[item.id] = window
 
         startAnimationLoopIfNeeded()
@@ -52,9 +53,10 @@ class IconManager {
 
     func removeIcon(itemId: UUID) {
         guard let window = windows[itemId] else { return }
-        window.orderOut(nil)
-        windows.removeValue(forKey: itemId)
-        currentPositions.removeValue(forKey: itemId)
+        window.hideWithAnimation { [weak self] in
+            self?.windows.removeValue(forKey: itemId)
+            self?.currentPositions.removeValue(forKey: itemId)
+        }
     }
 
     func refreshWindowOrder() {
@@ -184,7 +186,7 @@ class IconManager {
             }
         }
 
-        let smoothFactor: CGFloat = 0.18
+        let smoothFactor: CGFloat = 0.22
 
         for (id, target) in targets {
             let current = currentPositions[id] ?? target

@@ -3,9 +3,9 @@ import AppKit
 class FloatingIconWindow: NSWindow {
     weak var historyItem: HistoryItem?
 
-    private let iconSize = NSSize(width: 34, height: 34)
+    private let iconSize = NSSize(width: 36, height: 36)
     private var iconView: IconVisualView!
-    private var backgroundView: NSView!
+    private var visualEffectView: NSVisualEffectView!
 
     init(content: ClipboardContent) {
         super.init(
@@ -24,21 +24,50 @@ class FloatingIconWindow: NSWindow {
         isMovableByWindowBackground = false
         hidesOnDeactivate = false
 
-        // Simple glass-like background view
-        backgroundView = NSView(frame: NSRect(origin: .zero, size: iconSize))
-        backgroundView.wantsLayer = true
-        backgroundView.layer?.cornerRadius = 17
-        backgroundView.layer?.masksToBounds = true
-        backgroundView.layer?.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.75).cgColor
-        backgroundView.layer?.borderWidth = 1.0
-        backgroundView.layer?.borderColor = NSColor.white.withAlphaComponent(0.8).cgColor
+        setupShadow()
+        setupVisualEffectView(content: content)
+    }
+
+    private func setupShadow() {
+        hasShadow = true
+    }
+
+    private func setupVisualEffectView(content: ClipboardContent) {
+        visualEffectView = NSVisualEffectView(frame: NSRect(origin: .zero, size: iconSize))
+        visualEffectView.material = .hudWindow
+        visualEffectView.state = .active
+        visualEffectView.blendingMode = .withinWindow
+        visualEffectView.wantsLayer = true
+        visualEffectView.layer?.cornerRadius = iconSize.width / 2
+        visualEffectView.layer?.masksToBounds = true
+        visualEffectView.layer?.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.7).cgColor
 
         iconView = IconVisualView(content: content)
-        iconView.frame = backgroundView.bounds
+        iconView.frame = visualEffectView.bounds
         iconView.autoresizingMask = [.width, .height]
-        backgroundView.addSubview(iconView)
+        visualEffectView.addSubview(iconView)
 
-        contentView = backgroundView
+        contentView = visualEffectView
+    }
+
+    func showWithAnimation() {
+        visualEffectView.alphaValue = 0
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.25
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            self.visualEffectView.animator().alphaValue = 1.0
+        }
+    }
+
+    func hideWithAnimation(completion: @escaping () -> Void) {
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = 0.15
+            context.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            self.visualEffectView.animator().alphaValue = 0
+        }, completionHandler: { [weak self] in
+            self?.orderOut(nil)
+            completion()
+        })
     }
 
     override var canBecomeKey: Bool { false }
