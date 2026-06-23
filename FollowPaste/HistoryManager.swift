@@ -8,8 +8,8 @@ class HistoryManager: ObservableObject {
 
     @Published var items: [HistoryItem] = []
 
-    nonisolated(unsafe) static let itemAddedNotification = Notification.Name("HistoryManagerItemAdded")
-    nonisolated(unsafe) static let itemRemovedNotification = Notification.Name("HistoryManagerItemRemoved")
+    static let itemAddedNotification = Notification.Name("HistoryManagerItemAdded")
+    static let itemRemovedNotification = Notification.Name("HistoryManagerItemRemoved")
 
     func add(_ content: ClipboardContent) {
         if let last = items.last {
